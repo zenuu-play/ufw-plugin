@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Windows UWF Manager</title>
+  <style>
+    body{font:14px Segoe UI,Arial,sans-serif;margin:18px;color:#202124;background:#fff}h2{margin:0 0 12px}.muted{color:#666}.toolbar,.card{border:1px solid #ddd;border-radius:6px;padding:12px;margin:12px 0}.toolbar button{margin:4px;padding:7px 10px}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:8px}.metric{background:#f6f8fa;padding:10px;border-radius:4px}.metric b{display:block;font-size:18px;margin-top:5px}table{width:100%;border-collapse:collapse}th,td{text-align:left;border-bottom:1px solid #ddd;padding:7px}button{cursor:pointer}.danger{color:#b42318}#log{white-space:pre-wrap;max-height:220px;overflow:auto}.group{margin-bottom:16px}
+  </style>
+</head>
+<body>
+  <h2>Windows UWF Manager</h2>
+  <div class="muted">Состояние фильтра, доступность UWF и мониторинг overlay. Команды изменения применяются после перезагрузки.</div>
+  <label><input id="monitor" type="checkbox" onchange="setMonitoring(this.checked)"> Обновлять overlay каждые 30 секунд</label>
+  <section id="single" class="card" style="display:none">
+    <h3>Устройство</h3>
+    <div id="status" class="grid"></div>
+    <div class="toolbar">
+      <button onclick="run('status',[NODE_ID])">Обновить</button>
+      <button onclick="run('enable',[NODE_ID])">Включить UWF</button>
+      <button onclick="run('disable',[NODE_ID])">Выключить UWF</button>
+      <button onclick="run('maintenanceEnable',[NODE_ID])">Maintenance Mode: включить</button>
+      <button onclick="run('maintenanceDisable',[NODE_ID])">Maintenance Mode: выключить</button>
+      <button class="danger" onclick="restart([NODE_ID])">Перезагрузить…</button>
+    </div>
+  </section>
+  <section id="bulk" class="card" style="display:none">
+    <h3>Групповое управление</h3>
+    <label>Группа устройств: <select id="groupSelect" onchange="loadGroup()"></select></label>
+    <div class="toolbar">
+      <button onclick="selectAll(true)">Выбрать все</button><button onclick="selectAll(false)">Снять выбор</button>
+      <button onclick="bulk('status')">Собрать состояние</button>
+      <button onclick="bulk('enable')">Включить UWF</button>
+      <button onclick="bulk('disable')">Выключить UWF</button>
+      <button onclick="bulk('maintenanceEnable')">Включить Maintenance Mode</button>
+      <button onclick="bulk('maintenanceDisable')">Выключить Maintenance Mode</button>
+      <button class="danger" onclick="bulkRestart()">Перезагрузить выбранные…</button>
+    </div>
+    <table><thead><tr><th></th><th>Устройство</th><th>Связь</th><th>UWF</th><th>Overlay</th><th>Результат</th></tr></thead><tbody id="nodes"></tbody></table>
+  </section>
+  <section class="card"><h3>Журнал</h3><div id="log" class="muted"></div></section>
+<script>
+const NODE_ID = {{{nodeId}}};
+const GROUPS = {{{groups}}};
+const REQUESTS = {};
+let currentNodes = [];
+let monitorTimer = null;
+function send(action,nodeids){
+  const id='uwf-'+Date.now()+'-'+Math.random().toString(36).slice(2,7); REQUESTS[id]={pending:new Set(nodeids),action};
+  parent.meshserver.send({action:'plugin',plugin:'uwfmanager',pluginaction:action,nodeids:nodeids,requestId:id});
+}
+function run(action,nodeids){send(action,nodeids)}
+function log(message){const el=document.getElementById('log');el.textContent=new Date().toLocaleTimeString()+' '+message+'\n'+el.textContent}
+function restart(ids){if(confirm('Перезагрузить '+ids.length+' устройство(а)? Все открытые сеансы будут прерваны.'))send('restart',ids)}
+function bulk(action){const ids=selected();if(!ids.length)return alert('Выберите устройства.');if(action==='enable'||action==='disable'||action.indexOf('maintenance')===0){if(!confirm('Отправить команду '+action+' на '+ids.length+' устройство(а)?'))return}send(action,ids)}
+function bulkRestart(){const ids=selected();if(ids.length)restart(ids);else alert('Выберите устройства.')}
+function selected(){return Array.from(document.querySelectorAll('.pick:checked')).map(x=>x.value)}
+function selectAll(value){document.querySelectorAll('.pick').forEach(x=>x.checked=value)}
+function rowId(id){return 'row-'+String(id).replace(/[^a-zA-Z0-9_-]/g,'_')}
+function rowFor(id){return document.getElementById(rowId(id))}
+function loadGroup(){const id=document.getElementById('groupSelect').value;const g=GROUPS.find(x=>x.id===id);currentNodes=(g&&g.nodes)||[];document.getElementById('nodes').innerHTML=currentNodes.map(n=>'<tr id="'+rowId(n.id)+'"><td><input class="pick" type="checkbox" value="'+esc(n.id)+'"></td><td>'+esc(n.name)+'</td><td>'+ (n.online?'В сети':'Не в сети')+'</td><td class="filter">—</td><td class="overlay">—</td><td class="result">—</td></tr>').join('');if(currentNodes.length)send('status',currentNodes.filter(n=>n.online).map(n=>n.id))}
+function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+function showStatus(d){const rows=[['Доступность',d.available?'Доступен':'UWF не установлен'],['Фильтр',d.enabled?'Активен':'Выключен'],['Состояние после reboot',d.enabledNext?'Активен':'Выключен'],['Maintenance Mode',d.servicing?'Активен':'Не активен'],['После reboot',d.servicingNext?'Maintenance Mode':'Обычный режим'],['Overlay',d.overlayMB==null?'—':d.overlayMB+' МБ'],['Свободно',d.availableMB==null?'—':d.availableMB+' МБ'],['Порог предупреждения',d.warningMB==null?'—':d.warningMB+' МБ'],['Критический порог',d.criticalMB==null?'—':d.criticalMB+' МБ']];document.getElementById('status').innerHTML=rows.map(x=>'<div class="metric">'+x[0]+'<b>'+x[1]+'</b></div>').join('')}
+function handleResult(m){if(!m||m.plugin!=='uwfmanager'||m.method!=='result')return;const row=rowFor(m.nodeid||'');if(m.error){log((m.nodeid||'')+': '+m.error);if(row)row.querySelector('.result').textContent=m.error;return}if(m.operation==='status'&&m.data){if(m.nodeid===NODE_ID)showStatus(m.data);if(row){row.querySelector('.filter').textContent=m.data.available?(m.data.enabled?'Активен':'Выключен'):'Недоступен';row.querySelector('.overlay').textContent=m.data.overlayMB==null?'—':m.data.overlayMB+' / '+(m.data.overlayMB+m.data.availableMB)+' МБ';row.querySelector('.result').textContent='OK'}}else{log((m.nodeid||'')+': '+(m.data&&m.data.message||'Команда выполнена'));if(row)row.querySelector('.result').textContent=(m.data&&m.data.message)||'Выполнено'}}
+function doOnLoad(){parent.pluginHandler.uwfmanager.handleResult=function(x,message){handleResult(message)}}
+function setMonitoring(enabled){if(monitorTimer)clearInterval(monitorTimer);monitorTimer=null;if(enabled)monitorTimer=setInterval(function(){if(NODE_ID)send('status',[NODE_ID]);if(currentNodes.length)send('status',currentNodes.filter(n=>n.online).map(n=>n.id))},30000)}
+doOnLoad();
+if(NODE_ID){document.getElementById('single').style.display='';run('status',[NODE_ID])}
+if(GROUPS.length){document.getElementById('bulk').style.display='';document.getElementById('groupSelect').innerHTML=GROUPS.map(g=>'<option value="'+esc(g.id)+'">'+esc(g.name)+'</option>').join('');loadGroup()}
+</script>
+</body>
+</html>

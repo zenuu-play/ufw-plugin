@@ -1,0 +1,17 @@
+{
+  "name": "Windows UWF Manager",
+  "shortName": "uwfmanager",
+  "version": "1.0.0",
+  "author": "MeshCentral UWF Manager contributors",
+  "description": "Monitor and manage Windows Unified Write Filter on devices and device groups.",
+  "hasAdminPanel": false,
+  "homepage": "https://github.com/meshcentral-plugins/uwfmanager",
+  "changelogUrl": "https://raw.githubusercontent.com/meshcentral-plugins/uwfmanager/main/CHANGELOG.md",
+  "configUrl": "https://raw.githubusercontent.com/meshcentral-plugins/uwfmanager/main/config.json",
+  "downloadUrl": "https://github.com/meshcentral-plugins/uwfmanager/archive/refs/heads/main.zip",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/meshcentral-plugins/uwfmanager.git"
+  },
+  "meshCentralCompat": ">=1.1.54"
+}
